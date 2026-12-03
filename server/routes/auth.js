@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../database/db');
+const { seedRolePermissions } = require('../database/schema');
 const { signToken, authenticate } = require('../middleware/auth');
 const { logAudit, getClientIp } = require('../middleware/rbac');
 
@@ -128,7 +129,11 @@ router.get('/me', authenticate, (req, res) => {
 });
 
 router.get('/permissions', authenticate, (req, res) => {
-  const perms = db.prepare('SELECT * FROM role_permissions').all();
+  let perms = db.prepare('SELECT * FROM role_permissions').all();
+  if (perms.length === 0) {
+    seedRolePermissions(db);
+    perms = db.prepare('SELECT * FROM role_permissions').all();
+  }
   const role = req.user.role;
   const allowed = perms.filter((p) => p[role]).map((p) => p.module);
   res.json({ modules: allowed, matrix: perms });

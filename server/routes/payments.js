@@ -65,7 +65,7 @@ router.get('/', authenticate, checkPermission('payments'), (req, res) => {
  * of these checks server-side before accepting money.
  */
 router.get('/pending', authenticate, checkPermission('payments'),
-  requireRole('admin', 'engineering_staff'), (req, res) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res) => {
     const permits = db.prepare(`
       SELECT p.id, p.application_no, p.permit_type, p.status, p.total_fee, p.amount_paid,
              p.approved_at, c.full_name AS client_name, c.client_id AS client_code,
@@ -73,7 +73,9 @@ router.get('/pending', authenticate, checkPermission('payments'),
       FROM permits p
       JOIN clients c ON p.client_id = c.id
       LEFT JOIN users e ON p.approved_by = e.id
-      WHERE p.status = 'approved' AND p.amount_paid < p.total_fee
+      WHERE p.status = 'approved'
+        AND COALESCE(p.is_archived, 0) = 0
+        AND p.amount_paid < p.total_fee
       ORDER BY p.approved_at ASC, p.id ASC
     `).all();
     res.json({ permits });

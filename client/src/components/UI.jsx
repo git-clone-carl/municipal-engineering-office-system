@@ -43,12 +43,23 @@ export function Icon({ name, size = 18 }) {
  * Custom Floating Rounded Select Component
  * Replaces native 0px square OS dropdown popups with a floating rounded pill popover
  */
-export function CustomSelect({ value, onChange, options, placeholder = 'Select option', style, className = '' }) {
+export function CustomSelect({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select option',
+  style,
+  className = '',
+  searchable = false,
+  searchPlaceholder = 'Search...',
+}) {
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
   const [pos, setPos] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
   const containerRef = useRef(null);
   const dropdownRef = useRef(null);
+  const searchInputRef = useRef(null);
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -64,22 +75,33 @@ export function CustomSelect({ value, onChange, options, placeholder = 'Select o
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    document.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
-    return () => {
-      document.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+    if (!open) {
+      setSearchTerm('');
+      return;
+    }
+    if (searchable) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+    const handleScroll = (event) => {
+      if (dropdownRef.current && dropdownRef.current.contains(event.target)) return;
+      setOpen(false);
     };
-  }, [open]);
+    const handleResize = () => setOpen(false);
+    document.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [open, searchable]);
 
   const handleToggle = () => {
     const next = !open;
     if (next && containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
-      const estHeight = Math.min(260, 6 + options.length * 36);
-      const up = window.innerHeight - rect.bottom < estHeight + 6;
+      const extraSearch = searchable ? 48 : 0;
+      const estHeight = Math.min(300, 12 + extraSearch + Math.max(options.length, 1) * 36);
+      const up = window.innerHeight - rect.bottom < estHeight + 6 && rect.top > estHeight + 6;
       const width = Math.max(rect.width, 190);
       const left = Math.min(rect.left, window.innerWidth - width - 8);
       setOpenUp(up);
@@ -94,10 +116,18 @@ export function CustomSelect({ value, onChange, options, placeholder = 'Select o
   const selectedOption = options.find((o) => String(o.value) === String(value));
   const displayLabel = selectedOption ? selectedOption.label : placeholder;
 
+  const trimmedQuery = searchTerm.trim().toLowerCase();
+  const filteredOptions = searchable && trimmedQuery
+    ? options.filter((opt) => {
+        const haystack = `${opt.label || ''} ${opt.searchText || ''}`.toLowerCase();
+        return haystack.includes(trimmedQuery);
+      })
+    : options;
+
   return (
     <div className={`custom-select-wrap ${className}`} ref={containerRef} style={{ position: 'relative', display: 'inline-block', ...style }}>
-      <div 
-        className="custom-select-trigger" 
+      <div
+        className="custom-select-trigger"
         onClick={handleToggle}
         tabIndex={0}
       >
@@ -110,29 +140,62 @@ export function CustomSelect({ value, onChange, options, placeholder = 'Select o
       {open && createPortal(
         <div
           ref={dropdownRef}
-          className={`custom-select-dropdown ${openUp ? 'open-up' : ''}`}
+          className={`custom-select-dropdown ${openUp ? 'open-up' : ''} ${searchable ? 'searchable' : ''}`}
           style={pos ? { position: 'fixed', zIndex: 9999, top: 'auto', bottom: 'auto', ...pos } : { zIndex: 9999 }}
         >
-          {options.map((opt) => {
-            const isSelected = String(opt.value) === String(value);
-            return (
-              <div 
-                key={String(opt.value)} 
-                className={`custom-select-option ${isSelected ? 'selected' : ''}`}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
+          {searchable && (
+            <div className="custom-select-search" onMouseDown={(e) => e.stopPropagation()}>
+              <Icon name="search" size={14} />
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="custom-select-search-input"
+                placeholder={searchPlaceholder}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setOpen(false);
                 }}
-              >
-                <span>{opt.label}</span>
-                {isSelected && (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="20 6 9 17 4 12"></polyline>
-                  </svg>
-                )}
-              </div>
-            );
-          })}
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  className="custom-select-search-clear"
+                  onClick={() => {
+                    setSearchTerm('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                >
+                  &times;
+                </button>
+              )}
+            </div>
+          )}
+          <div className="custom-select-options">
+            {filteredOptions.length === 0 ? (
+              <div className="custom-select-empty">No matching results.</div>
+            ) : filteredOptions.map((opt) => {
+              const isSelected = String(opt.value) === String(value);
+              return (
+                <div
+                  key={String(opt.value)}
+                  className={`custom-select-option ${isSelected ? 'selected' : ''}`}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span>{opt.label}</span>
+                  {isSelected && (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>,
         document.body
       )}

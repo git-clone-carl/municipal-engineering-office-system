@@ -122,7 +122,7 @@ router.get('/:id', authenticate, checkPermission('permits'), (req, res) => {
     ORDER BY d.uploaded_at DESC, d.id DESC
   `).all(req.params.id);
   const paymentHistory = db.prepare(`
-    SELECT pay.id, pay.or_number, pay.amount, pay.payment_method, pay.payment_date,
+    SELECT pay.id, pay.or_number, pay.amount, pay.payment_method, pay.status, pay.payment_date,
            u.full_name AS cashier_name
     FROM payments pay
     LEFT JOIN users u ON pay.cashier_id = u.id

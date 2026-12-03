@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 const db = require('../database/db');
+const { seedRolePermissions } = require('../database/schema');
 const { authenticate } = require('../middleware/auth');
 const { checkPermission, logAudit, getClientIp } = require('../middleware/rbac');
 
@@ -43,18 +44,36 @@ router.put('/system', authenticate, checkPermission('settings'), (req, res) => {
 });
 
 router.get('/rbac', authenticate, checkPermission('rbac'), (req, res) => {
-  const matrix = db.prepare('SELECT * FROM role_permissions ORDER BY module').all();
+  // Ensure default RBAC rows always exist (including fresh/offline/migrated databases).
+  seedRolePermissions(db);
+  const matrix = db
+    .prepare("SELECT * FROM role_permissions WHERE module != 'clients' ORDER BY module")
+    .all();
   res.json(matrix);
 });
 
 router.put('/rbac', authenticate, checkPermission('rbac'), (req, res) => {
   const { permissions } = req.body;
+  if (!Array.isArray(permissions)) {
+    return res.status(400).json({ error: 'Invalid permissions payload' });
+  }
+  seedRolePermissions(db);
   const update = db.prepare(`
-    UPDATE role_permissions SET admin=1, engineering_staff=?, municipal_engineer=?, viewer=?
-    WHERE module=?
+    UPDATE role_permissions
+    SET admin = 1,
+        engineering_staff = ?,
+        municipal_engineer = ?,
+        viewer = COALESCE(?, viewer)
+    WHERE module = ? AND module != 'clients'
   `);
   for (const p of permissions) {
-    update.run(p.engineering_staff, p.municipal_engineer, p.viewer, p.module);
+    if (!p?.module || p.module === 'clients') continue;
+    update.run(
+      p.engineering_staff ? 1 : 0,
+      p.municipal_engineer ? 1 : 0,
+      p.viewer === undefined ? null : (p.viewer ? 1 : 0),
+      p.module,
+    );
   }
   logAudit(req.user.id, req.user.username, req.user.role, 'Updated RBAC permissions', getClientIp(req));
   res.json({ success: true });

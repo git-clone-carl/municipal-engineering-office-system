@@ -64,8 +64,12 @@ app.get('/api/health', (req, res) => {
  * LAN use (one URL for every laptop) and for an online server behind a reverse
  * proxy. In development Vite keeps serving the frontend on port 5173.
  */
-const distDir = path.join(__dirname, '..', 'frontend', 'dist');
-if (fs.existsSync(path.join(distDir, 'index.html'))) {
+const distCandidates = [
+  path.join(__dirname, '..', 'client', 'dist'),
+  path.join(__dirname, '..', 'frontend', 'dist'),
+];
+const distDir = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+if (distDir) {
   app.use(express.static(distDir));
   app.get(/^(?!\/api(?:\/|$)).*/, (req, res) => {
     res.sendFile(path.join(distDir, 'index.html'));

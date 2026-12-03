@@ -59,9 +59,10 @@ export default function Login() {
       </div>
 
       <div className="fb-login-centered">
-        {/* Centered Logo Only */}
+        {/* Centered Stacked Seal + Wordmark */}
         <div className="fb-centered-brand">
-          <img src="/gumacalogo.png" alt="Municipality of Gumaca" className="fb-meo-logo-centered" />
+          <img src="/gumaca-seal.png" alt="Municipality of Gumaca Seal" className="fb-meo-seal-centered" />
+          <img src="/gumaca-wordmark.png" alt="Republic of the Philippines, Municipality of Gumaca, Province of Quezon" className="fb-meo-wordmark-centered" />
         </div>
 
         {/* Unified Login Card */}

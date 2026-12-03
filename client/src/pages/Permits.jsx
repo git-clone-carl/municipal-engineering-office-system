@@ -15,14 +15,12 @@ import {
   BUILDING_TYPE_OPTIONS,
   NATURE_OF_CONSTRUCTION_OPTIONS,
   filterDecimalInput,
-  filterIntegerInput,
   filterLabelTextInput,
   filterLocationInput,
   filterNameInput,
   filterPhoneInput,
   validateNotes,
   validatePermitDetails,
-  validatePermitSpecs,
 } from '../utils/validation';
 
 const STEPS = ['Application Details', 'Requirements', 'Order of Payment', 'Review'];
@@ -196,6 +194,11 @@ export default function Permits() {
     setError('');
     setPageSuccess('');
     setSelectedPermit(null);
+    if (!isClient) {
+      api.getClients({ search: '', page: 1, limit: 1000 })
+        .then((d) => setClients(d.clients))
+        .catch(() => {});
+    }
     setModal('create');
   };
 
@@ -297,16 +300,6 @@ export default function Permits() {
       });
       if (detailsErr) {
         setError(detailsErr);
-        return;
-      }
-    }
-    if (step === 2) {
-      const specsErr = validatePermitSpecs({
-        total_floor_area: form.total_floor_area,
-        num_storeys: form.num_storeys,
-      });
-      if (specsErr) {
-        setError(specsErr);
         return;
       }
     }
@@ -708,8 +701,14 @@ export default function Permits() {
                     <CustomSelect
                       value={form.client_id}
                       onChange={(val) => setForm({ ...form, client_id: val })}
-                      placeholder="Select client"
-                      options={clients.map((c) => ({ value: c.id, label: `${c.client_id} - ${c.full_name}` }))}
+                      placeholder="Select existing client"
+                      searchable
+                      searchPlaceholder="Search existing client by name, ID, or address..."
+                      options={clients.map((c) => ({
+                        value: c.id,
+                        label: `${c.client_id} - ${c.full_name}`,
+                        searchText: `${c.contact_number || ''} ${c.address || ''} ${c.email || ''}`,
+                      }))}
                       style={{ width: '100%' }}
                     />
                   </div>
@@ -884,31 +883,6 @@ export default function Permits() {
                 <h3>Order of Payment &mdash; {PERMIT_TYPES[form.permit_type]}</h3>
               </div>
               <div className="card-body">
-                <div className="form-row" style={{ marginBottom: 14 }}>
-                  <div className="form-group">
-                    <label>Estimated Floor Area (sq)</label>
-                    <input
-                      className="form-control"
-                      type="text"
-                      inputMode="decimal"
-                      placeholder="Enter floor area in sq (e.g. 120.5)"
-                      value={form.total_floor_area}
-                      onChange={(e) => setForm({ ...form, total_floor_area: filterDecimalInput(e.target.value) })}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Number of Storeys</label>
-                    <input
-                      className="form-control"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="1"
-                      value={form.num_storeys}
-                      onChange={(e) => setForm({ ...form, num_storeys: filterIntegerInput(e.target.value) })}
-                    />
-                  </div>
-                </div>
-
                 <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: 14, background: 'var(--bg-subcard)' }}>
                   <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 10, color: 'var(--text-main)' }}>
                     Itemized Fees (Enter applicable amounts — total computes automatically)
@@ -1233,7 +1207,7 @@ export default function Permits() {
                   <div className="card">
                     <div className="card-header">
                       <h3>Order of Payment &amp; Payments</h3>
-                      {isStaff && selectedPermit.status === 'approved' && (
+                      {(isStaff || isEngineer) && selectedPermit.status === 'approved' && (
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"

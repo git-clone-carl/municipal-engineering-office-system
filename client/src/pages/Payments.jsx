@@ -9,6 +9,7 @@ import Receipt from '../components/Receipt';
 export default function Payments() {
   const { user } = useAuth();
   const canProcessPayment = ['admin', 'engineering_staff'].includes(user?.role);
+  const canIssueOrder = ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role);
   const canSeePending = ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role);
 
   const [payments, setPayments] = useState([]);
@@ -140,7 +141,7 @@ export default function Payments() {
                       <td>{p.approved_by_name || '-'}</td>
                       <td>{formatDateTime(p.approved_at)}</td>
                       <td>
-                        {canProcessPayment ? (
+                        {canIssueOrder ? (
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
