@@ -50,6 +50,7 @@ export default function Permits() {
   const isClient = user?.role === 'viewer';
   const isStaff = ['engineering_staff', 'admin'].includes(user?.role);
   const isEngineer = user?.role === 'municipal_engineer';
+  const isOfficeUser = isStaff || isEngineer;
   const canReviewDocuments = ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role);
   const canArchive = ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role);
 
@@ -241,6 +242,22 @@ export default function Permits() {
     try {
       await api.deletePermit(permit.id);
       setPageSuccess(`Application ${permit.application_no} permanently deleted.`);
+      await load(true);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleReleaseFromTable = async (permit) => {
+    if (!confirm(`Mark application ${permit.application_no} (${permit.client_name}) as RELEASED?`)) return;
+    setError('');
+    setPageSuccess('');
+    try {
+      await api.releasePermit(permit.id);
+      setPermits((prev) => prev.map((row) => (
+        row.id === permit.id ? { ...row, status: 'released' } : row
+      )));
+      setPageSuccess(`Application ${permit.application_no} has been marked as RELEASED.`);
       await load(true);
     } catch (err) {
       setError(err.message);
@@ -448,7 +465,8 @@ export default function Permits() {
     }
   };
 
-  const currentStatusIndex = selectedPermit ? STATUS_FLOW.indexOf(selectedPermit.status) : -1;
+  const normalizedStatus = selectedPermit?.status === 'for_payment' ? 'approved' : selectedPermit?.status;
+  const currentStatusIndex = selectedPermit ? STATUS_FLOW.indexOf(normalizedStatus) : -1;
 
   return (
     <div>
@@ -460,7 +478,7 @@ export default function Permits() {
       </p>
 
       {error && <div className="login-error">{error}</div>}
-      {pageSuccess && <div className="badge badge-active" style={{ display: 'inline-block', marginBottom: 12 }}>{pageSuccess}</div>}
+      {pageSuccess && <div className="alert-success">{pageSuccess}</div>}
 
       {canArchive && (
         <div className="tabs" style={{ marginBottom: 14 }}>
@@ -568,6 +586,15 @@ export default function Permits() {
                           }}
                         >
                           Approve
+                        </button>
+                      )}
+                      {isOfficeUser && archiveView === 'active' && p.status === 'paid' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleReleaseFromTable(p)}
+                        >
+                          Mark as Released
                         </button>
                       )}
                       {canArchive && archiveView === 'active' && (
@@ -987,13 +1014,13 @@ export default function Permits() {
         footer={selectedPermit && (
           <>
             <button className="btn btn-secondary" onClick={() => setModal(null)}>Close</button>
-            {isStaff && selectedPermit.status === 'submitted' && (
+            {isOfficeUser && selectedPermit.status === 'submitted' && (
               <button className="btn btn-secondary" disabled={actionLoading}
                 onClick={() => runAction(() => api.reviewPermit(selectedPermit.id), 'Application marked under review.')}>
                 Mark Under Review
               </button>
             )}
-            {isStaff && selectedPermit.status === 'for_review' && (
+            {isOfficeUser && selectedPermit.status === 'for_review' && (
               <button className="btn btn-primary" disabled={actionLoading}
                 onClick={() => runAction(() => api.forwardPermit(selectedPermit.id), 'Application forwarded to the Municipal Engineer.')}>
                 Forward to Engineer
@@ -1005,10 +1032,10 @@ export default function Permits() {
                 <button className="btn btn-success" disabled={actionLoading} onClick={() => openDecision('approve')}>Approve</button>
               </>
             )}
-            {isStaff && selectedPermit.status === 'paid' && (
+            {isOfficeUser && selectedPermit.status === 'paid' && (
               <button className="btn btn-primary" disabled={actionLoading}
-                onClick={() => runAction(() => api.releasePermit(selectedPermit.id), 'Permit released to the client.')}>
-                Release Permit
+                onClick={() => runAction(() => api.releasePermit(selectedPermit.id), 'Permit marked as RELEASED.')}>
+                Mark as Released
               </button>
             )}
           </>
@@ -1017,7 +1044,7 @@ export default function Permits() {
         {selectedPermit && (
           <>
             {viewError && <div className="login-error">{viewError}</div>}
-            {viewSuccess && <div className="badge badge-active" style={{ display: 'inline-block', marginBottom: 12 }}>{viewSuccess}</div>}
+            {viewSuccess && <div className="alert-success">{viewSuccess}</div>}
             {selectedPermit.status === 'rejected' && (
               <div className="login-error">
                 Application rejected. Reason: {selectedPermit.rejection_reason || 'No remarks provided.'}
@@ -1098,6 +1125,9 @@ export default function Permits() {
                       )}
                       {selectedPermit.approved_at && (
                         <div className="doc-field"><span className="label">Approved At</span><span>{formatDateTime(selectedPermit.approved_at)}</span></div>
+                      )}
+                      {selectedPermit.issued_date && (
+                        <div className="doc-field"><span className="label">Released Date</span><span>{formatDate(selectedPermit.issued_date)}</span></div>
                       )}
                     </div>
                   </div>
@@ -1207,20 +1237,32 @@ export default function Permits() {
                   <div className="card">
                     <div className="card-header">
                       <h3>Order of Payment &amp; Payments</h3>
-                      {(isStaff || isEngineer) && selectedPermit.status === 'approved' && (
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={actionLoading}
-                          onClick={() => runAction(async () => {
-                            const res = await api.issueOrderOfPayment(selectedPermit.id);
-                            await openReceipt(res.id);
-                            return res;
-                          }, 'Order of Payment issued.')}
-                        >
-                          Issue Order of Payment
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {isOfficeUser && ['approved', 'for_payment'].includes(selectedPermit.status) && !(selectedPermit.payments?.length > 0) && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={actionLoading}
+                            onClick={() => runAction(async () => {
+                              const res = await api.issueOrderOfPayment(selectedPermit.id);
+                              await openReceipt(res.id);
+                              return res;
+                            }, 'Order of Payment issued.')}
+                          >
+                            Issue Order of Payment
+                          </button>
+                        )}
+                        {isOfficeUser && selectedPermit.status === 'paid' && (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={actionLoading}
+                            onClick={() => runAction(() => api.releasePermit(selectedPermit.id), 'Permit marked as RELEASED.')}
+                          >
+                            Mark as Released
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="card-body">
                       {selectedPermit.payments?.length ? selectedPermit.payments.map((payment) => (
@@ -1233,11 +1275,14 @@ export default function Permits() {
                             <span className={`badge badge-${payment.status === 'pending' ? 'for_payment' : 'paid'}`}>
                               {payment.status === 'pending' ? 'Unpaid' : 'Paid'}
                             </span>
+                            {selectedPermit.status === 'released' && (
+                              <span className="badge badge-released">Released</span>
+                            )}
                             <strong>{formatCurrency(payment.amount)}</strong>
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReceipt(payment.id)}>
                               Order of Payment
                             </button>
-                            {payment.status === 'pending' && isStaff && (
+                            {payment.status === 'pending' && isOfficeUser && (
                               <button
                                 type="button"
                                 className="btn btn-success btn-sm"

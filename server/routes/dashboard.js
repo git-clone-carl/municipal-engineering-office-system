@@ -33,7 +33,10 @@ router.get('/stats', authenticate, checkPermission('dashboard'), (req, res) => {
     SELECT COUNT(*) as c FROM permits p WHERE p.status = 'for_approval'${sql}
   `).get(...params).c;
   const awaitingPayment = db.prepare(`
-    SELECT COUNT(*) as c FROM permits p WHERE p.status = 'approved' AND p.amount_paid < p.total_fee${sql}
+    SELECT COUNT(*) as c FROM permits p
+    WHERE p.status IN ('approved', 'for_payment')
+      AND COALESCE(p.is_archived, 0) = 0
+      AND p.amount_paid < p.total_fee${sql}
   `).get(...params).c;
 
   const paymentScope = client ? ' AND pay.client_id = ?' : '';
@@ -84,7 +87,9 @@ router.get('/weekly-transactions', authenticate, checkPermission('dashboard'), (
   const params = client ? [client.id] : [];
   const data = db.prepare(`
     SELECT date(pay.payment_date) as day, COUNT(*) as count, COALESCE(SUM(pay.amount),0) as total
-    FROM payments pay WHERE pay.payment_date >= date('now', '-7 days')${paymentScope}
+    FROM payments pay
+    WHERE pay.payment_date >= date('now', '-7 days')
+      AND COALESCE(pay.status, 'paid') = 'paid'${paymentScope}
     GROUP BY day ORDER BY day
   `).all(...params);
   res.json(data);

@@ -9,6 +9,7 @@ const {
   PERMIT_TYPES, PERMIT_PREFIXES, ELECTRICAL_SUBTYPES, getRequirementsForPermit,
 } = require('../constants/permits');
 const { validatePermitFields } = require('../utils/validation');
+const { ensureOrderOfPaymentForPermit } = require('../utils/orders');
 
 const router = express.Router();
 
@@ -121,14 +122,28 @@ router.get('/:id', authenticate, checkPermission('permits'), (req, res) => {
     WHERE d.permit_id = ?
     ORDER BY d.uploaded_at DESC, d.id DESC
   `).all(req.params.id);
-  const paymentHistory = db.prepare(`
-    SELECT pay.id, pay.or_number, pay.amount, pay.payment_method, pay.status, pay.payment_date,
+  let paymentHistory = db.prepare(`
+    SELECT pay.id, pay.or_number, pay.amount, pay.payment_method,
+           COALESCE(pay.status, 'paid') AS status, pay.payment_date,
            u.full_name AS cashier_name
     FROM payments pay
     LEFT JOIN users u ON pay.cashier_id = u.id
     WHERE pay.permit_id = ?
     ORDER BY pay.payment_date DESC, pay.id DESC
   `).all(req.params.id);
+
+  if (['approved', 'for_payment'].includes(permit.status) && paymentHistory.length === 0) {
+    ensureOrderOfPaymentForPermit(permit, req.user.id);
+    paymentHistory = db.prepare(`
+      SELECT pay.id, pay.or_number, pay.amount, pay.payment_method,
+             COALESCE(pay.status, 'paid') AS status, pay.payment_date,
+             u.full_name AS cashier_name
+      FROM payments pay
+      LEFT JOIN users u ON pay.cashier_id = u.id
+      WHERE pay.permit_id = ?
+      ORDER BY pay.payment_date DESC, pay.id DESC
+    `).all(req.params.id);
+  }
 
   res.json({ ...permit, requirements, approvals, documents, payments: paymentHistory });
 });
@@ -298,9 +313,9 @@ router.put('/:id/requirements/:reqId', authenticate, checkPermission('permits'),
     res.json({ success: true });
   });
 
-/** Staff: mark a newly submitted application as under review. */
+/** Staff / Engineer: mark a newly submitted application as under review. */
 router.post('/:id/review', authenticate, checkPermission('permits'),
-  requireRole('admin', 'engineering_staff'), async (req, res, next) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), async (req, res, next) => {
     try {
       const permit = loadPermit(req, res);
       if (!permit) return;
@@ -327,9 +342,9 @@ router.post('/:id/review', authenticate, checkPermission('permits'),
     }
   });
 
-/** Staff: forward a reviewed application to the Municipal Engineer. */
+/** Staff / Engineer: forward a reviewed application to the Municipal Engineer. */
 router.post('/:id/forward', authenticate, checkPermission('permits'),
-  requireRole('admin', 'engineering_staff'), async (req, res, next) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), async (req, res, next) => {
     try {
       const permit = loadPermit(req, res);
       if (!permit) return;
@@ -371,6 +386,7 @@ router.post('/:id/approve', authenticate, checkPermission('permits'),
       }
       const remarks = String(req.body?.remarks || '').trim();
 
+      let orderOfPayment = null;
       db.exec('BEGIN IMMEDIATE');
       try {
         db.prepare(`
@@ -383,6 +399,8 @@ router.post('/:id/approve', authenticate, checkPermission('permits'),
           INSERT INTO approval_records (permit_id, engineer_id, decision, remarks, previous_status, new_status)
           VALUES (?, ?, 'approved', ?, ?, 'approved')
         `).run(permit.id, req.user.id, remarks, permit.status);
+        const approvedPermit = db.prepare('SELECT * FROM permits WHERE id = ?').get(permit.id);
+        orderOfPayment = ensureOrderOfPaymentForPermit(approvedPermit, req.user.id);
         db.exec('COMMIT');
       } catch (err) {
         try { db.exec('ROLLBACK'); } catch { /* ignore */ }
@@ -394,12 +412,13 @@ router.post('/:id/approve', authenticate, checkPermission('permits'),
       const remarksSuffix = remarks ? `. Remarks: ${remarks}` : '';
       notifyClient(permit.id, 'Application Approved',
         `Your application ${permit.application_no} was approved by the Municipal Engineer${remarksSuffix}`, 'success');
-      notifyRole(['engineering_staff', 'admin'], 'Approved Application Ready for Payment',
-        `Application ${permit.application_no} was approved by the Municipal Engineer and is ready for payment${remarksSuffix}`, 'success', permit.id);
+      notifyRole(['engineering_staff', 'municipal_engineer', 'admin'], 'Order of Payment Ready',
+        `Application ${permit.application_no} was approved and Order of Payment ${orderOfPayment?.or_number || ''} is ready${remarksSuffix}`, 'success', permit.id);
 
       res.json({
         success: true,
         status: 'approved',
+        order_of_payment: orderOfPayment ? { id: orderOfPayment.id, or_number: orderOfPayment.or_number } : null,
       });
     } catch (err) {
       next(err);
@@ -455,9 +474,9 @@ router.post('/:id/reject', authenticate, checkPermission('permits'),
     }
   });
 
-/** Staff: release a fully paid permit. */
+/** Staff / Engineer: release a fully paid permit. */
 router.post('/:id/release', authenticate, checkPermission('permits'),
-  requireRole('admin', 'engineering_staff'), async (req, res, next) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), async (req, res, next) => {
     try {
       const permit = loadPermit(req, res);
       if (!permit) return;
@@ -474,6 +493,8 @@ router.post('/:id/release', authenticate, checkPermission('permits'),
         `Released permit ${permit.application_no}`, getClientIp(req));
       notifyClient(permit.id, 'Permit Released',
         `Your permit ${permit.application_no} has been released`, 'success');
+      notifyRole(['engineering_staff', 'municipal_engineer', 'admin'], 'Permit Released',
+        `Permit ${permit.application_no} has been marked as RELEASED.`, 'success', permit.id);
 
       res.json({
         success: true,

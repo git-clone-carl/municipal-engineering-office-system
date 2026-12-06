@@ -28,7 +28,7 @@ export default function DocumentsPanel({ permit, user, onChanged }) {
   const isClient = user?.role === 'viewer';
   const canReview = ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role);
   const permitAllowsUpload = UPLOADABLE_PERMIT_STATUSES.includes(permit?.status);
-  const canUpload = permitAllowsUpload && (isClient || ['admin', 'engineering_staff'].includes(user?.role));
+  const canUpload = permitAllowsUpload && (isClient || ['admin', 'engineering_staff', 'municipal_engineer'].includes(user?.role));
   const canDownload = canReview || isClient;
 
   const load = useCallback(async () => {
@@ -232,7 +232,7 @@ export default function DocumentsPanel({ permit, user, onChanged }) {
       </div>
 
       {error && <div className="login-error" style={{ margin: 12 }}>{error}</div>}
-      {success && <div className="badge badge-active" style={{ margin: 12, display: 'inline-block' }}>{success}</div>}
+      {success && <div className="alert-success" style={{ margin: 12 }}>{success}</div>}
 
       <div className="table-wrap mobile-card-table">
         {loading ? <div className="loading">Loading documents...</div> : (

@@ -1056,10 +1056,20 @@ tbody tr:last-child td {
 }
 
 .badge-paid { 
-  background: var(--red-700); 
+  background: #15803d; 
   color: var(--white); 
-  font-size: 13px; 
-  padding: 6px 16px; 
+  border-color: #15803d;
+}
+
+.alert-success {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  border-radius: var(--radius-subcard);
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 14px;
 }
 
 /* Gumaca Municipal Theme Pill Buttons */
@@ -1113,6 +1123,17 @@ tbody tr:last-child td {
 
 .btn-danger:hover:not(:disabled) {
   background: #7f1d1d;
+}
+
+.btn-success {
+  background: #15803d;
+  color: var(--white);
+  border-color: #15803d;
+}
+
+.btn-success:hover:not(:disabled) {
+  background: #166534;
+  border-color: #166534;
 }
 
 .btn-sm {
@@ -1256,6 +1277,7 @@ tbody tr:last-child td {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
+  background: var(--white);
 }
 
 .modal-footer {
@@ -2290,11 +2312,15 @@ tbody tr:nth-child(8) { animation-delay: 0.21s; }
   border-bottom: var(--border);
 }
 
+.documents-panel .table-wrap {
+  overflow-x: auto;
+}
+
 .doc-name-cell {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  min-width: 190px;
+  min-width: 160px;
 }
 
 .doc-meta {

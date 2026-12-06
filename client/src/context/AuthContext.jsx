@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { api } from '../api/client';
+import { api, getAuthToken, setAuthToken, clearAuthToken } from '../api/client';
 
 const AuthContext = createContext(null);
 
@@ -10,7 +10,7 @@ export function AuthProvider({ children }) {
   const [authLoadingScreen, setAuthLoadingScreen] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
+    const token = getAuthToken();
     if (token) {
       Promise.all([api.getMe(), api.getPermissions()])
         .then(([userData, permData]) => {
@@ -18,7 +18,7 @@ export function AuthProvider({ children }) {
           setPermissions(permData.modules);
         })
         .catch(() => {
-          localStorage.removeItem('token');
+          clearAuthToken();
         })
         .finally(() => setLoading(false));
     } else {
@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
     setAuthLoadingScreen(true);
     try {
       const data = await api.login(username, password);
-      localStorage.setItem('token', data.token);
+      setAuthToken(data.token);
       const permData = await api.getPermissions();
       await new Promise((r) => setTimeout(r, 900));
       setUser(data.user);
@@ -45,7 +45,7 @@ export function AuthProvider({ children }) {
     setAuthLoadingScreen(true);
     try {
       const data = await api.register(userData);
-      localStorage.setItem('token', data.token);
+      setAuthToken(data.token);
       const permData = await api.getPermissions();
       await new Promise((r) => setTimeout(r, 900));
       setUser(data.user);
@@ -57,7 +57,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    localStorage.removeItem('token');
+    clearAuthToken();
     setUser(null);
     setPermissions([]);
   };

@@ -7,7 +7,7 @@ const router = express.Router();
 
 router.get('/collection', authenticate, checkPermission('reports'), (req, res) => {
   const { from, to } = req.query;
-  let where = '1=1';
+  let where = "COALESCE(pay.status, 'paid') = 'paid'";
   const params = [];
   if (from) { where += ' AND date(pay.payment_date) >= ?'; params.push(from); }
   if (to) { where += ' AND date(pay.payment_date) <= ?'; params.push(to); }

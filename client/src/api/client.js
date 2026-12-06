@@ -1,7 +1,20 @@
 const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
+export function getAuthToken() {
+  return sessionStorage.getItem('token');
+}
+
+export function setAuthToken(token) {
+  sessionStorage.setItem('token', token);
+}
+
+export function clearAuthToken() {
+  sessionStorage.removeItem('token');
+  localStorage.removeItem('token');
+}
+
 async function request(endpoint, options = {}) {
-  const token = localStorage.getItem('token');
+  const token = getAuthToken();
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = { ...options.headers };
   if (!isFormData && options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -13,7 +26,7 @@ async function request(endpoint, options = {}) {
 }
 
 async function requestBlob(endpoint) {
-  const token = localStorage.getItem('token');
+  const token = getAuthToken();
   const res = await fetch(`${API_BASE}${endpoint}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
@@ -102,7 +115,7 @@ export const api = {
   getAuditLogs: (params) => request(`/audit?${new URLSearchParams(params)}`),
 
   getNotifications: () => request('/notifications'),
-  getNotificationStreamUrl: () => `${API_BASE}/notifications/stream?token=${encodeURIComponent(localStorage.getItem('token') || '')}`,
+  getNotificationStreamUrl: () => `${API_BASE}/notifications/stream?token=${encodeURIComponent(getAuthToken() || '')}`,
   markNotificationRead: (id) => request(`/notifications/${id}/read`, { method: 'PUT' }),
   markAllNotificationsRead: () => request('/notifications/read-all', { method: 'PUT' }),
 

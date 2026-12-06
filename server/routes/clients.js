@@ -8,8 +8,13 @@ const router = express.Router();
 
 function generateClientId() {
   const year = new Date().getFullYear();
-  const count = db.prepare('SELECT COUNT(*) as c FROM clients').get().c;
-  return `CL-${year}-${String(count + 1).padStart(5, '0')}`;
+  let sequence = db.prepare('SELECT COUNT(*) as c FROM clients').get().c + 1;
+  let clientId = `CL-${year}-${String(sequence).padStart(5, '0')}`;
+  while (db.prepare('SELECT id FROM clients WHERE client_id = ?').get(clientId)) {
+    sequence += 1;
+    clientId = `CL-${year}-${String(sequence).padStart(5, '0')}`;
+  }
+  return clientId;
 }
 
 router.get('/', authenticate, checkPermission('clients'), (req, res) => {

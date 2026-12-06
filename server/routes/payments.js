@@ -3,14 +3,13 @@ const db = require('../database/db');
 const { authenticate } = require('../middleware/auth');
 const { checkPermission, requireRole, logAudit, getClientIp } = require('../middleware/rbac');
 const { getOwnClient, notifyClient, notifyRole } = require('../middleware/access');
+const {
+  round2, generateOP, ensureOrderOfPaymentForPermit, backfillApprovedOrdersOfPayment,
+} = require('../utils/orders');
 
 const router = express.Router();
 
 const PAYMENT_METHODS = ['cash', 'check', 'gcash', 'bank_transfer'];
-
-function round2(value) {
-  return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
-}
 
 function generateOR() {
   const year = new Date().getFullYear();
@@ -29,11 +28,13 @@ function generateOR() {
 }
 
 router.get('/', authenticate, checkPermission('payments'), (req, res) => {
+  backfillApprovedOrdersOfPayment(req.user.id);
+
   const { search, page = 1, limit = 10 } = req.query;
   const pageNumber = Math.max(1, Number(page) || 1);
   const limitNumber = Math.min(100, Math.max(1, Number(limit) || 10));
   const offset = (pageNumber - 1) * limitNumber;
-  let where = '1=1';
+  let where = 'COALESCE(p.is_archived, 0) = 0';
   const params = [];
   if (search) {
     where += ' AND (pay.or_number LIKE ? OR c.full_name LIKE ? OR p.application_no LIKE ?)';
@@ -47,7 +48,9 @@ router.get('/', authenticate, checkPermission('payments'), (req, res) => {
     WHERE ${where}
   `).get(...params).c;
   const payments = db.prepare(`
-    SELECT pay.*, c.full_name as client_name, p.application_no, p.permit_type, p.status AS permit_status,
+    SELECT pay.*, COALESCE(pay.status, 'paid') AS status,
+           c.full_name as client_name, p.application_no, p.permit_type,
+           p.status AS permit_status, p.issued_date,
            u.full_name as cashier_name
     FROM payments pay
     JOIN clients c ON pay.client_id = c.id
@@ -101,7 +104,7 @@ router.get('/permit/:permitId', authenticate, checkPermission('payments'), (req,
 });
 
 router.post('/', authenticate, checkPermission('payments'),
-  requireRole('admin', 'engineering_staff'), (req, res, next) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res, next) => {
     const { permit_id, amount, payment_method = 'cash', notes } = req.body;
 
     const permitId = Number(permit_id);
@@ -184,26 +187,10 @@ router.post('/', authenticate, checkPermission('payments'),
     });
   });
 
-function generateOP() {
-  const year = new Date().getFullYear();
-  const prefix = `OP-${year}-`;
-  const row = db.prepare(`
-    SELECT MAX(CAST(substr(or_number, ?) AS INTEGER)) AS max_seq
-    FROM payments WHERE or_number LIKE ?
-  `).get(prefix.length + 1, `${prefix}%`);
-  let sequence = Number(row?.max_seq || 0) + 1;
-  let opNumber = `${prefix}${String(sequence).padStart(5, '0')}`;
-  while (db.prepare('SELECT id FROM payments WHERE or_number = ?').get(opNumber)) {
-    sequence += 1;
-    opNumber = `${prefix}${String(sequence).padStart(5, '0')}`;
-  }
-  return opNumber;
-}
-
 /**
  * Issue an Order of Payment for an engineer-approved permit.
  * Does NOT mark the permit as paid yet; the client pays at the Treasurer's Office
- * and returns with a receipt, after which Staff clicks "Mark as Paid".
+ * and returns with a receipt, after which Staff/Engineer clicks "Mark as Paid".
  */
 router.post('/order', authenticate, checkPermission('payments'),
   requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res, next) => {
@@ -236,33 +223,25 @@ router.post('/order', authenticate, checkPermission('payments'),
       });
     }
 
-    const amountDue = round2(Math.max(0, permit.total_fee - permit.amount_paid));
-    let paymentId;
-    let opNumber;
+    let createdOrder;
     try {
       db.exec('BEGIN IMMEDIATE');
-      opNumber = generateOP();
-      const result = db.prepare(`
-        INSERT INTO payments (or_number, permit_id, client_id, amount, payment_method, cashier_id, notes, status)
-        VALUES (?, ?, ?, ?, 'cash', ?, 'Order of Payment issued for Municipal Treasurer''s Office', 'pending')
-      `).run(opNumber, permitId, permit.client_id, amountDue, req.user.id);
-      paymentId = Number(result.lastInsertRowid);
-      db.prepare(`
-        UPDATE permits SET status = 'for_payment', updated_at = CURRENT_TIMESTAMP WHERE id = ?
-      `).run(permitId);
+      createdOrder = ensureOrderOfPaymentForPermit(permit, req.user.id);
       db.exec('COMMIT');
     } catch (err) {
       try { db.exec('ROLLBACK'); } catch { /* ignore */ }
       return next(err);
     }
 
+    const opNumber = createdOrder.or_number;
+    const amountDue = createdOrder.amount;
     logAudit(req.user.id, req.user.username, req.user.role,
-      `Issued Order of Payment ${opNumber} (PHP ${amountDue.toFixed(2)}) for ${permit.application_no}`, getClientIp(req));
+      `Issued Order of Payment ${opNumber} (PHP ${Number(amountDue).toFixed(2)}) for ${permit.application_no}`, getClientIp(req));
     notifyRole(['engineering_staff', 'admin', 'municipal_engineer'], 'Order of Payment Issued',
       `Order of Payment ${opNumber} issued for ${permit.application_no}. Awaiting payment at Treasurer's Office.`, 'info', permitId);
 
     res.status(201).json({
-      id: paymentId,
+      id: createdOrder.id,
       or_number: opNumber,
       amount: amountDue,
       status: 'pending',
@@ -274,15 +253,17 @@ router.post('/order', authenticate, checkPermission('payments'),
  * Municipal Treasurer's Office with their receipt.
  */
 router.post('/:id/mark-paid', authenticate, checkPermission('payments'),
-  requireRole('admin', 'engineering_staff'), (req, res, next) => {
+  requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res, next) => {
     const payment = db.prepare('SELECT * FROM payments WHERE id = ?').get(req.params.id);
     if (!payment) return res.status(404).json({ error: 'Order of Payment not found' });
-    if (payment.status === 'paid') {
-      return res.status(409).json({ error: 'This Order of Payment is already marked as paid' });
-    }
     const permit = db.prepare('SELECT * FROM permits WHERE id = ?').get(payment.permit_id);
     if (!permit) return res.status(404).json({ error: 'Permit application not found' });
 
+    if (payment.status === 'paid' && ['paid', 'released'].includes(permit.status)) {
+      return res.status(409).json({ error: 'This Order of Payment is already marked as paid' });
+    }
+
+    const nextPermitStatus = permit.status === 'released' ? 'released' : 'paid';
     try {
       db.exec('BEGIN IMMEDIATE');
       db.prepare(`
@@ -293,10 +274,10 @@ router.post('/:id/mark-paid', authenticate, checkPermission('payments'),
       `).run(req.user.id, payment.id);
       db.prepare(`
         UPDATE permits
-        SET amount_paid = total_fee, status = 'paid',
+        SET amount_paid = total_fee, status = ?,
             payment_date = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
-      `).run(permit.id);
+      `).run(nextPermitStatus, permit.id);
       db.exec('COMMIT');
     } catch (err) {
       try { db.exec('ROLLBACK'); } catch { /* ignore */ }
@@ -307,12 +288,16 @@ router.post('/:id/mark-paid', authenticate, checkPermission('payments'),
       `Marked ${payment.or_number} (${permit.application_no}) as PAID`, getClientIp(req));
     notifyClient(permit.id, 'Payment Confirmed',
       `Payment for ${permit.application_no} (${payment.or_number}) has been marked as paid.`, 'success');
-    notifyRole(['engineering_staff', 'admin'], 'Paid & Ready for Release',
+    notifyRole(['engineering_staff', 'municipal_engineer', 'admin'], 'Paid & Ready for Release',
       `${permit.application_no} (${payment.or_number}) has been marked as PAID and is ready for release.`, 'success', permit.id);
-    notifyRole(['municipal_engineer'], 'Payment Completed',
-      `${permit.application_no} (${payment.or_number}) was marked as PAID.`, 'success', permit.id);
 
-    res.json({ success: true, status: 'paid' });
+    res.json({
+      success: true,
+      status: 'paid',
+      permit_status: nextPermitStatus,
+      payment_id: payment.id,
+      permit_id: permit.id,
+    });
   });
 
 router.get('/:id/receipt', authenticate, (req, res) => {
