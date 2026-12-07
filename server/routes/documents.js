@@ -322,7 +322,7 @@ router.get('/:id/file', authenticate, (req, res) => {
 });
 
 /** Archived PDF documents register (Admin, Staff & Municipal Engineer). */
-router.get('/archived', authenticate, requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res) => {
+router.get('/archived', authenticate, checkPermission('archive'), requireRole('admin', 'engineering_staff', 'municipal_engineer'), (req, res) => {
   const { search = '' } = req.query;
   let where = 'COALESCE(d.is_archived, 0) = 1';
   const params = [];

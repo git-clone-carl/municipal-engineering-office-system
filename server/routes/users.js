@@ -34,12 +34,12 @@ router.get('/', authenticate, checkPermission('users'), (req, res) => {
 });
 
 router.get('/staff', authenticate, (req, res) => {
-  const staff = db.prepare(`
+  const engineers = db.prepare(`
     SELECT id, user_id, full_name, role FROM users
-    WHERE status = 'active' AND role IN ('engineering_staff','municipal_engineer','admin')
+    WHERE status = 'active' AND role = 'municipal_engineer'
     ORDER BY full_name
   `).all();
-  res.json(staff);
+  res.json(engineers);
 });
 
 router.post('/', authenticate, checkPermission('users'), (req, res) => {

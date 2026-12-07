@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { Icon } from '../components/UI';
 
 const SLIDESHOW_IMAGES = Array.from({ length: 12 }, (_, i) => `/slideshow/${i + 1}.jpg`);
 
@@ -68,24 +69,37 @@ export default function Login() {
         {/* Unified Login Card */}
         <div className="fb-login-card-wrap">
           <div className="fb-login-card">
+            <div className="login-card-head">
+              <h2 className="login-card-title">Sign in to your account</h2>
+              <p className="login-card-sub">Enter your office credentials to continue</p>
+            </div>
+
             <form onSubmit={handleLoginSubmit}>
               {loginError && <div className="login-error">{loginError}</div>}
               <div className="form-group">
                 <label>Username</label>
-                <input
-                  className="form-control fb-input"
-                  placeholder="Enter your username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                  autoFocus
-                />
+                <div className="login-input-wrap">
+                  <span className="login-input-icon">
+                    <Icon name="users" size={17} />
+                  </span>
+                  <input
+                    className="form-control fb-input login-input-has-icon"
+                    placeholder="Enter your username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    autoFocus
+                  />
+                </div>
               </div>
               <div className="form-group">
                 <label>Password</label>
-                <div className="password-field">
+                <div className="password-field login-input-wrap">
+                  <span className="login-input-icon">
+                    <Icon name="key" size={17} />
+                  </span>
                   <input
-                    className="form-control fb-input"
+                    className="form-control fb-input login-input-has-icon"
                     type={showPassword ? 'text' : 'password'}
                     placeholder="Enter your password"
                     value={password}
@@ -100,20 +114,15 @@ export default function Login() {
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19M14.12 14.12a3 3 0 11-4.24-4.24M1 1l22 22" />
-                      </svg>
+                      <Icon name="view" size={18} />
                     ) : (
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
+                      <Icon name="shield" size={18} />
                     )}
                   </button>
                 </div>
               </div>
 
-              <div className="form-group" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div className="form-group" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
                 <label htmlFor="remember" className="ui-checkbox-label" style={{ margin: 0 }}>
                   <input
                     type="checkbox"
@@ -122,7 +131,7 @@ export default function Login() {
                     checked={remember}
                     onChange={(e) => setRemember(e.target.checked)}
                   />
-                  <span>Remember Me</span>
+                  <span>Remember me</span>
                 </label>
               </div>
 
@@ -131,10 +140,23 @@ export default function Login() {
                 className="btn btn-primary fb-login-btn"
                 disabled={loginLoading}
               >
-                {loginLoading ? 'Logging in...' : 'Log In'}
+                <Icon name="send" size={16} />
+                <span>{loginLoading ? 'Signing in...' : 'Sign In'}</span>
               </button>
             </form>
           </div>
+        </div>
+
+        <div className="login-slide-dots" aria-label="Background slideshow">
+          {SLIDESHOW_IMAGES.map((src, i) => (
+            <button
+              key={src}
+              type="button"
+              className={`login-slide-dot ${i === bgIndex ? 'active' : ''}`}
+              onClick={() => setBgIndex(i)}
+              aria-label={`Slide ${i + 1}`}
+            />
+          ))}
         </div>
       </div>
     </div>

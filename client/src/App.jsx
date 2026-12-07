@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { initGlobalUiSound } from './utils/uiSound';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -18,8 +19,8 @@ function MeoLoadingScreen({ message = 'Loading Municipal Engineering Office Syst
   return (
     <div className="meo-loading-screen">
       <div className="meo-loading-card">
-        <div className="meo-loading-banner">
-          <img src="/gumacalogo.png" alt="Municipality of Gumaca" className="meo-loading-logo" />
+        <div className="meo-loading-seal-wrap">
+          <img src="/gumaca-seal.png" alt="Municipality of Gumaca" className="meo-loading-seal" />
         </div>
         <div className="meo-loading-body">
           <div className="meo-loading-row">
@@ -59,7 +60,7 @@ function AppRoutes() {
         <Route path="/" element={<PrivateRoute module="dashboard"><Dashboard /></PrivateRoute>} />
         <Route path="/clients" element={<PrivateRoute module="clients"><Clients /></PrivateRoute>} />
         <Route path="/permits" element={<PrivateRoute module="permits"><Permits /></PrivateRoute>} />
-        <Route path="/archive" element={<PrivateRoute module="permits"><Archive /></PrivateRoute>} />
+        <Route path="/archive" element={<PrivateRoute module="archive"><Archive /></PrivateRoute>} />
         <Route path="/payments" element={<PrivateRoute module="payments"><Payments /></PrivateRoute>} />
         <Route path="/reports" element={<PrivateRoute module="reports"><Reports /></PrivateRoute>} />
         <Route path="/audit" element={<PrivateRoute module="audit_logs"><AuditLogs /></PrivateRoute>} />
@@ -73,6 +74,10 @@ function AppRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    initGlobalUiSound();
+  }, []);
+
   return (
     <BrowserRouter>
       <AuthProvider>

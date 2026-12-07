@@ -18,9 +18,9 @@ router.get('/', authenticate, checkPermission('audit_logs'), (req, res) => {
   const total = db.prepare(`SELECT COUNT(*) as c FROM audit_logs WHERE ${where}`).get(...params).c;
   const logs = db.prepare(`
     SELECT id, username, role, action, ip_address,
-           date(created_at) as date, time(created_at) as time, created_at
+           date(created_at, 'localtime') as date, time(created_at, 'localtime') as time, created_at
     FROM audit_logs WHERE ${where}
-    ORDER BY created_at DESC LIMIT ? OFFSET ?
+    ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
   `).all(...params, Number(limit), Number(offset));
   res.json({ logs, total, page: Number(page), limit: Number(limit) });
 });

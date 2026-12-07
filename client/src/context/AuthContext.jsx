@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { api, getAuthToken, setAuthToken, clearAuthToken } from '../api/client';
 
 const AuthContext = createContext(null);
@@ -9,13 +9,23 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authLoadingScreen, setAuthLoadingScreen] = useState(false);
 
+  const refreshPermissions = useCallback(async () => {
+    if (!getAuthToken()) return;
+    try {
+      const permData = await api.getPermissions();
+      setPermissions(permData.modules || []);
+    } catch {
+      /* ignore transient errors */
+    }
+  }, []);
+
   useEffect(() => {
     const token = getAuthToken();
     if (token) {
       Promise.all([api.getMe(), api.getPermissions()])
         .then(([userData, permData]) => {
           setUser(userData);
-          setPermissions(permData.modules);
+          setPermissions(permData.modules || []);
         })
         .catch(() => {
           clearAuthToken();
@@ -26,6 +36,34 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Keep permissions synchronized in real time whenever Admin updates RBAC.
+  useEffect(() => {
+    if (!user) return undefined;
+
+    let es;
+    try {
+      es = new EventSource(api.getNotificationStreamUrl());
+      es.addEventListener('update', (evt) => {
+        try {
+          const parsed = JSON.parse(evt.data);
+          if (parsed?.event === 'rbac') {
+            refreshPermissions();
+          }
+        } catch {
+          /* ignore */
+        }
+      });
+    } catch {
+      /* fallback to polling */
+    }
+
+    const timer = setInterval(refreshPermissions, 8000);
+    return () => {
+      clearInterval(timer);
+      if (es) es.close();
+    };
+  }, [user, refreshPermissions]);
+
   const login = async (username, password) => {
     setAuthLoadingScreen(true);
     try {
@@ -34,7 +72,7 @@ export function AuthProvider({ children }) {
       const permData = await api.getPermissions();
       await new Promise((r) => setTimeout(r, 900));
       setUser(data.user);
-      setPermissions(permData.modules);
+      setPermissions(permData.modules || []);
       return data;
     } finally {
       setAuthLoadingScreen(false);
@@ -49,7 +87,7 @@ export function AuthProvider({ children }) {
       const permData = await api.getPermissions();
       await new Promise((r) => setTimeout(r, 900));
       setUser(data.user);
-      setPermissions(permData.modules);
+      setPermissions(permData.modules || []);
       return data;
     } finally {
       setAuthLoadingScreen(false);
@@ -75,6 +113,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         hasAccess,
+        refreshPermissions,
       }}
     >
       {children}

@@ -1,36 +1,64 @@
 import { useState, useEffect } from 'react';
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import { Icon, timeAgo } from './UI';
 
-const NAV_ITEMS = [
-  { path: '/', label: 'Dashboard', icon: 'dashboard', module: 'dashboard' },
-  { path: '/clients', label: 'Client Management', icon: 'clients', module: 'clients', roles: ['engineering_staff', 'municipal_engineer'] },
-  { path: '/permits', label: 'Permit Applications', icon: 'permits', module: 'permits' },
-  { path: '/archive', label: 'Archive', icon: 'reports', module: 'permits', roles: ['admin', 'engineering_staff', 'municipal_engineer'] },
-  { path: '/payments', label: 'Payments', icon: 'payments', module: 'payments' },
-  { path: '/reports', label: 'Reports', icon: 'reports', module: 'reports', roles: ['admin'] },
-  { path: '/audit', label: 'Audit Logs', icon: 'audit', module: 'audit_logs', roles: ['admin'] },
-  { path: '/users', label: 'User Management', icon: 'users', module: 'users', roles: ['admin'] },
-  { path: '/rbac', label: 'RBAC', icon: 'shield', module: 'rbac', roles: ['admin'] },
-  { path: '/settings', label: 'Settings', icon: 'settings', module: 'settings', roles: ['admin'] },
+const SIDEBAR_SLIDES = Array.from({ length: 12 }, (_, i) => `/slideshow/${i + 1}.jpg`);
+
+const NAV_SECTIONS = [
+  {
+    title: 'Main',
+    items: [
+      { path: '/', label: 'Dashboard', icon: 'dashboard', module: 'dashboard' },
+    ],
+  },
+  {
+    title: 'Permits & Billing',
+    items: [
+      { path: '/clients', label: 'Client Management', icon: 'clients', module: 'clients' },
+      { path: '/permits', label: 'Permit Applications', icon: 'permits', module: 'permits' },
+      { path: '/payments', label: 'Order of Payment', icon: 'payments', module: 'payments' },
+      { path: '/archive', label: 'Archive', icon: 'archive', module: 'archive' },
+    ],
+  },
+  {
+    title: 'System',
+    items: [
+      { path: '/reports', label: 'Reports', icon: 'reports', module: 'reports' },
+      { path: '/audit', label: 'Audit Logs', icon: 'audit', module: 'audit_logs' },
+      { path: '/users', label: 'User Management', icon: 'users', module: 'users' },
+      { path: '/rbac', label: 'RBAC', icon: 'shield', module: 'rbac' },
+      { path: '/settings', label: 'Settings', icon: 'settings', module: 'settings' },
+    ],
+  },
 ];
 
 export default function Layout() {
   const { user, logout, hasAccess } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [datetime, setDatetime] = useState(new Date());
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unread, setUnread] = useState(0);
+  const [slideIndex, setSlideIndex] = useState(0);
+  const [bannerHovered, setBannerHovered] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setDatetime(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const intervalMs = bannerHovered ? 1500 : 5500;
+    const timer = setInterval(() => {
+      setSlideIndex((i) => (i + 1) % SIDEBAR_SLIDES.length);
+    }, intervalMs);
+    return () => clearInterval(timer);
+  }, [bannerHovered]);
 
   useEffect(() => {
     let active = true;
@@ -99,42 +127,82 @@ export default function Layout() {
     } catch { /* ignore */ }
   };
 
-  const visibleNav = NAV_ITEMS
-    .filter((item) => hasAccess(item.module) && (!item.roles || item.roles.includes(user?.role)))
-    .map((item) => (user?.role === 'viewer' && item.path === '/permits'
-      ? { ...item, label: 'My Applications' }
-      : item));
+  const visibleSections = NAV_SECTIONS
+    .map((section) => ({
+      ...section,
+      items: section.items
+        .filter((item) => hasAccess(item.module))
+        .map((item) => (user?.role === 'viewer' && item.path === '/permits'
+          ? { ...item, label: 'My Applications' }
+          : item)),
+    }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <div className="app-layout">
-      {/* Fixed Sidebar Navigation with Official Gumaca Banner */}
+      {/* Fixed Sidebar Navigation */}
       <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
-        <div className="sidebar-header">
+        <div
+          className={`sidebar-header sidebar-header-slideshow ${bannerHovered ? 'is-hovered' : ''}`}
+          onMouseEnter={() => {
+            setBannerHovered(true);
+            setSlideIndex((i) => (i + 1) % SIDEBAR_SLIDES.length);
+          }}
+          onMouseLeave={() => setBannerHovered(false)}
+        >
+          <div className="sidebar-slide-bg" aria-hidden="true">
+            {SIDEBAR_SLIDES.map((src, i) => (
+              <img
+                key={src}
+                src={src}
+                alt=""
+                className={`sidebar-slide-img ${i === slideIndex ? 'active' : ''}`}
+              />
+            ))}
+            <div className="sidebar-slide-scrim" />
+          </div>
+
           <div className="sidebar-banner-wrap" onClick={() => navigate('/')} title="Municipality of Gumaca, Quezon">
-            <img 
-              src="/gumacalogo.png" 
-              alt="Municipality of Gumaca" 
-              className="gumaca-sidebar-banner" 
+            <img
+              src="/gumacalogo.png"
+              alt="Municipality of Gumaca"
+              className="gumaca-sidebar-banner"
+            />
+            <img
+              src="/gumaca-seal.png"
+              alt="Municipality of Gumaca Seal"
+              className="gumaca-sidebar-seal-hover"
             />
           </div>
-          
+
           <button type="button" className="sidebar-close-btn" onClick={() => setMobileOpen(false)} title="Close menu">
             <Icon name="close" size={18} />
           </button>
+
+          <div className="sidebar-slide-progress" aria-hidden="true">
+            {SIDEBAR_SLIDES.map((src, i) => (
+              <span key={src} className={`sidebar-slide-pip ${i === slideIndex ? 'active' : ''}`} />
+            ))}
+          </div>
         </div>
-        
-        <nav className="sidebar-nav" style={{ paddingBottom: 24 }}>
-          {visibleNav.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end={item.path === '/'}
-              className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-              onClick={() => setMobileOpen(false)}
-            >
-              <Icon name={item.icon} />
-              <span className="nav-label">{item.label}</span>
-            </NavLink>
+
+        <nav className="sidebar-nav">
+          {visibleSections.map((section) => (
+            <div key={section.title} className="sidebar-section">
+              <div className="sidebar-section-label">{section.title}</div>
+              {section.items.map((item) => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end={item.path === '/'}
+                  className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <Icon name={item.icon} size={18} />
+                  <span className="nav-label">{item.label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
       </aside>
@@ -232,7 +300,7 @@ export default function Layout() {
                       className="user-dropdown-item logout" 
                       onClick={handleLogout}
                     >
-                      <Icon name="delete" size={16} />
+                      <Icon name="logout" size={16} />
                       <span>Logout Account</span>
                     </button>
 
@@ -251,9 +319,11 @@ export default function Layout() {
           </div>
         </header>
 
-        {/* Page Content Outlet */}
+        {/* Page Content Outlet with smooth slide transition */}
         <div className="page-content">
-          <Outlet />
+          <div key={location.pathname} className="page-slide-enter">
+            <Outlet />
+          </div>
         </div>
       </div>
 

@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/client';
 import {
-  Modal, Pagination, PERMIT_TYPES, formatCurrency, formatDateTime,
+  Icon, Modal, Pagination, PERMIT_TYPES, formatCurrency, formatDateTime,
 } from '../components/UI';
 import Receipt from '../components/Receipt';
 import PermitAssessmentSheet from '../components/PermitAssessmentSheet';
@@ -186,7 +186,7 @@ export default function Payments() {
                           className="btn btn-secondary btn-sm"
                           onClick={() => openOrderModal(p)}
                         >
-                          Order of Payment
+                          <Icon name="print" size={14} /> Order of Payment
                         </button>
                         {isPending && canManagePayments && (
                           <button
@@ -195,6 +195,7 @@ export default function Payments() {
                             disabled={busyId === `paid-${p.id}`}
                             onClick={() => handleMarkPaid(p)}
                           >
+                            <Icon name="payments" size={14} />
                             {busyId === `paid-${p.id}` ? 'Saving...' : 'Mark as Paid'}
                           </button>
                         )}
@@ -205,6 +206,7 @@ export default function Payments() {
                             disabled={busyId === `release-${p.permit_id}`}
                             onClick={() => handleReleasePermit(p)}
                           >
+                            <Icon name="check" size={14} />
                             {busyId === `release-${p.permit_id}` ? 'Releasing...' : 'Mark as Released'}
                           </button>
                         )}
@@ -214,7 +216,7 @@ export default function Payments() {
                             className="btn btn-secondary btn-sm"
                             onClick={() => openPermitPaper(p)}
                           >
-                            Release Paper
+                            <Icon name="file" size={14} /> Release Paper
                           </button>
                         )}
                       </td>

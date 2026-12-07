@@ -335,6 +335,7 @@ const ROLE_MODULES = [
   { module: 'dashboard', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 1 },
   { module: 'clients', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 0 },
   { module: 'permits', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 1 },
+  { module: 'archive', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 0 },
   { module: 'payments', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 0 },
   { module: 'reports', admin: 1, engineering_staff: 1, municipal_engineer: 1, viewer: 0 },
   { module: 'audit_logs', admin: 1, engineering_staff: 0, municipal_engineer: 1, viewer: 0 },

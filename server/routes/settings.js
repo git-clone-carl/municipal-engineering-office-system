@@ -1,17 +1,184 @@
 const express = require('express');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
+const { DatabaseSync } = require('node:sqlite');
 const QRCode = require('qrcode');
 const db = require('../database/db');
-const { seedRolePermissions } = require('../database/schema');
+const { EXPECTED_TABLES, ensureDatabase, seedRolePermissions } = require('../database/schema');
 const { authenticate } = require('../middleware/auth');
 const { checkPermission, logAudit, getClientIp } = require('../middleware/rbac');
+const { emitRealtimeEvent } = require('../utils/events');
 
 const router = express.Router();
 const dbPath = process.env.DB_PATH
   ? path.resolve(process.env.DB_PATH)
   : path.join(__dirname, '..', 'database', 'municipal.db');
-const backupsDir = path.join(__dirname, '..', 'backups');
+const backupsDir = process.env.BACKUPS_DIR
+  ? path.resolve(process.env.BACKUPS_DIR)
+  : path.join(__dirname, '..', 'backups');
+const MAX_BACKUP_BYTES = Number(process.env.MAX_BACKUP_SIZE || 100 * 1024 * 1024); // 100 MB
+const REQUIRED_CORE_TABLES = ['users', 'clients', 'permits', 'payments'];
+
+const backupUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(backupsDir, { recursive: true });
+      cb(null, backupsDir);
+    },
+    filename: (_req, _file, cb) => {
+      cb(null, `upload-tmp-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.db`);
+    },
+  }),
+  limits: { fileSize: MAX_BACKUP_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    if (!['.db', '.sqlite', '.sqlite3'].includes(ext)) {
+      return cb(new Error('Only SQLite backup files (.db, .sqlite, .sqlite3) are allowed'));
+    }
+    cb(null, true);
+  },
+});
+
+function uploadBackupFile(req, res, next) {
+  backupUpload.single('file')(req, res, (err) => {
+    if (err) {
+      const message = err.code === 'LIMIT_FILE_SIZE'
+        ? `Backup file is too large. Maximum size is ${Math.round(MAX_BACKUP_BYTES / (1024 * 1024))} MB.`
+        : err.message || 'Backup upload failed';
+      return res.status(400).json({ error: message });
+    }
+    next();
+  });
+}
+
+function resolveBackupFile(filename) {
+  const safe = path.basename(String(filename || '').trim());
+  if (!safe || safe !== filename || !safe.toLowerCase().endsWith('.db')) {
+    return null;
+  }
+  const full = path.resolve(backupsDir, safe);
+  if (!full.startsWith(path.resolve(backupsDir) + path.sep)) return null;
+  return { safe, full };
+}
+
+function createConsistentBackupFile(destPath) {
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  if (fs.existsSync(destPath)) fs.unlinkSync(destPath);
+  try {
+    db.prepare('VACUUM INTO ?').run(destPath);
+  } catch {
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
+    fs.copyFileSync(dbPath, destPath);
+  }
+}
+
+function isSqliteFile(filePath) {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(16);
+    const bytes = fs.readSync(fd, buf, 0, 16, 0);
+    fs.closeSync(fd);
+    return bytes === 16 && buf.toString('utf8') === 'SQLite format 3\0';
+  } catch {
+    return false;
+  }
+}
+
+function restoreFromBackupFile(srcPath) {
+  if (!isSqliteFile(srcPath)) {
+    throw Object.assign(new Error('The selected file is not a valid SQLite database backup.'), { statusCode: 400 });
+  }
+
+  let srcDb;
+  try {
+    srcDb = new DatabaseSync(srcPath, { readOnly: true });
+    const srcTables = new Set(
+      srcDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .all()
+        .map((r) => r.name),
+    );
+    const missingCore = REQUIRED_CORE_TABLES.filter((t) => !srcTables.has(t));
+    if (missingCore.length > 0) {
+      throw Object.assign(
+        new Error(`Backup file is missing required tables: ${missingCore.join(', ')}`),
+        { statusCode: 400 },
+      );
+    }
+
+    // Create an automatic safety snapshot before modifying the live database.
+    fs.mkdirSync(backupsDir, { recursive: true });
+    const safetyTimestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const safetyFilename = `auto-before-restore-${safetyTimestamp}.db`;
+    createConsistentBackupFile(path.join(backupsDir, safetyFilename));
+
+    ensureDatabase(db);
+
+    const restoredCounts = {};
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const table of EXPECTED_TABLES) {
+        const targetCols = db.prepare(`PRAGMA table_info("${table}")`).all().map((c) => c.name);
+        if (targetCols.length === 0) continue;
+
+        db.exec(`DELETE FROM "${table}"`);
+        if (!srcTables.has(table)) {
+          restoredCounts[table] = 0;
+          continue;
+        }
+
+        const srcCols = new Set(srcDb.prepare(`PRAGMA table_info("${table}")`).all().map((c) => c.name));
+        const commonCols = targetCols.filter((c) => srcCols.has(c));
+        if (commonCols.length === 0) {
+          restoredCounts[table] = 0;
+          continue;
+        }
+
+        const colList = commonCols.map((c) => `"${c}"`).join(', ');
+        const placeholders = commonCols.map(() => '?').join(', ');
+        const rows = srcDb.prepare(`SELECT ${colList} FROM "${table}"`).all();
+        const insertStmt = db.prepare(`INSERT INTO "${table}" (${colList}) VALUES (${placeholders})`);
+        for (const row of rows) {
+          insertStmt.run(...commonCols.map((c) => row[c]));
+        }
+        restoredCounts[table] = rows.length;
+      }
+
+      // Sync sqlite_sequence autoincrement counters if present in both databases.
+      const hasTargetSeq = !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'").get();
+      const hasSrcSeq = !!srcDb.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'").get();
+      if (hasTargetSeq) {
+        db.exec('DELETE FROM sqlite_sequence');
+        if (hasSrcSeq) {
+          const seqRows = srcDb.prepare('SELECT name, seq FROM sqlite_sequence').all();
+          const insertSeq = db.prepare('INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)');
+          for (const row of seqRows) {
+            if (EXPECTED_TABLES.includes(row.name)) {
+              insertSeq.run(row.name, row.seq);
+            }
+          }
+        }
+      }
+
+      db.exec('COMMIT');
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+
+    ensureDatabase(db);
+    return { safetyFilename, restoredCounts };
+  } finally {
+    if (srcDb) {
+      try { srcDb.close(); } catch { /* ignore */ }
+    }
+  }
+}
 
 router.get('/office', authenticate, (req, res) => {
   const office = db.prepare('SELECT * FROM office_info WHERE id = 1').get();
@@ -47,7 +214,7 @@ router.get('/rbac', authenticate, checkPermission('rbac'), (req, res) => {
   // Ensure default RBAC rows always exist (including fresh/offline/migrated databases).
   seedRolePermissions(db);
   const matrix = db
-    .prepare("SELECT * FROM role_permissions WHERE module != 'clients' ORDER BY module")
+    .prepare('SELECT * FROM role_permissions ORDER BY id ASC')
     .all();
   res.json(matrix);
 });
@@ -64,10 +231,10 @@ router.put('/rbac', authenticate, checkPermission('rbac'), (req, res) => {
         engineering_staff = ?,
         municipal_engineer = ?,
         viewer = COALESCE(?, viewer)
-    WHERE module = ? AND module != 'clients'
+    WHERE module = ?
   `);
   for (const p of permissions) {
-    if (!p?.module || p.module === 'clients') continue;
+    if (!p?.module) continue;
     update.run(
       p.engineering_staff ? 1 : 0,
       p.municipal_engineer ? 1 : 0,
@@ -76,38 +243,139 @@ router.put('/rbac', authenticate, checkPermission('rbac'), (req, res) => {
     );
   }
   logAudit(req.user.id, req.user.username, req.user.role, 'Updated RBAC permissions', getClientIp(req));
+  emitRealtimeEvent('rbac', { updated: true });
   res.json({ success: true });
 });
 
 router.get('/backup/info', authenticate, checkPermission('settings'), (req, res) => {
   const files = fs.existsSync(backupsDir)
-    ? fs.readdirSync(backupsDir).filter((f) => f.endsWith('.db')).map((f) => {
+    ? fs.readdirSync(backupsDir)
+      .filter((f) => f.endsWith('.db') && !f.startsWith('upload-tmp-'))
+      .map((f) => {
         const stat = fs.statSync(path.join(backupsDir, f));
         return { filename: f, size: stat.size, date: stat.mtime };
-      }).sort((a, b) => b.date - a.date)
+      })
+      .sort((a, b) => b.date - a.date)
     : [];
   res.json({ lastBackup: files[0] || null, backups: files });
 });
 
-router.post('/backup', authenticate, checkPermission('settings'), (req, res) => {
-  if (!fs.existsSync(backupsDir)) fs.mkdirSync(backupsDir, { recursive: true });
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `backup-${timestamp}.db`;
-  const dest = path.join(backupsDir, filename);
-  fs.copyFileSync(dbPath, dest);
-  logAudit(req.user.id, req.user.username, req.user.role, `Database backup created: ${filename}`, getClientIp(req));
-  const stat = fs.statSync(dest);
-  res.json({ success: true, filename, size: stat.size, date: stat.mtime });
+router.post('/backup', authenticate, checkPermission('settings'), (req, res, next) => {
+  try {
+    fs.mkdirSync(backupsDir, { recursive: true });
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = `backup-${timestamp}.db`;
+    const dest = path.join(backupsDir, filename);
+    createConsistentBackupFile(dest);
+    logAudit(req.user.id, req.user.username, req.user.role, `Database backup created: ${filename}`, getClientIp(req));
+    const stat = fs.statSync(dest);
+    res.json({ success: true, filename, size: stat.size, date: stat.mtime });
+  } catch (err) {
+    next(err);
+  }
 });
 
-router.post('/restore', authenticate, checkPermission('settings'), (req, res) => {
-  const { filename } = req.body;
-  if (!filename) return res.status(400).json({ error: 'Filename required' });
-  const src = path.join(backupsDir, filename);
-  if (!fs.existsSync(src)) return res.status(404).json({ error: 'Backup file not found' });
-  fs.copyFileSync(src, dbPath);
-  logAudit(req.user.id, req.user.username, req.user.role, `Database restored from: ${filename}`, getClientIp(req));
-  res.json({ success: true, message: 'Database restored. Please restart the server.' });
+/** Export a fresh, consistent snapshot of the live database as a downloadable .db file. */
+router.get('/backup/export', authenticate, checkPermission('settings'), (req, res, next) => {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const downloadName = `meo-backup-${timestamp}.db`;
+  const tempFile = path.join(os.tmpdir(), `meo-export-${Date.now()}-${crypto.randomBytes(6).toString('hex')}.db`);
+  try {
+    createConsistentBackupFile(tempFile);
+    logAudit(req.user.id, req.user.username, req.user.role, `Exported database backup: ${downloadName}`, getClientIp(req));
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.sendFile(tempFile, (err) => {
+      try { if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile); } catch { /* ignore */ }
+      if (err && !res.headersSent) next(err);
+    });
+  } catch (err) {
+    try { if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile); } catch { /* ignore */ }
+    next(err);
+  }
+});
+
+/** Export / download an existing saved backup file from server/backups. */
+router.get('/backup/download/:filename', authenticate, checkPermission('settings'), (req, res) => {
+  const resolved = resolveBackupFile(req.params.filename);
+  if (!resolved || !fs.existsSync(resolved.full)) {
+    return res.status(404).json({ error: 'Backup file not found' });
+  }
+  logAudit(req.user.id, req.user.username, req.user.role, `Downloaded database backup: ${resolved.safe}`, getClientIp(req));
+  res.setHeader('Content-Type', 'application/x-sqlite3');
+  res.setHeader('Content-Disposition', `attachment; filename="${resolved.safe}"`);
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.sendFile(resolved.full);
+});
+
+/** Import an uploaded .db backup file, validate it, save a copy, and restore it live. */
+router.post('/backup/import', authenticate, checkPermission('settings'), uploadBackupFile, (req, res, next) => {
+  const uploaded = req.file;
+  if (!uploaded) {
+    return res.status(400).json({ error: 'Please choose a SQLite backup file (.db) to import' });
+  }
+  const cleanupTemp = () => {
+    try { if (fs.existsSync(uploaded.path)) fs.unlinkSync(uploaded.path); } catch { /* ignore */ }
+  };
+
+  try {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const savedFilename = `imported-${timestamp}.db`;
+    const savedPath = path.join(backupsDir, savedFilename);
+
+    const { safetyFilename, restoredCounts } = restoreFromBackupFile(uploaded.path);
+    fs.renameSync(uploaded.path, savedPath);
+
+    logAudit(
+      req.user.id,
+      req.user.username,
+      req.user.role,
+      `Imported and restored database backup: ${uploaded.originalname} (saved as ${savedFilename})`,
+      getClientIp(req),
+    );
+
+    res.json({
+      success: true,
+      filename: savedFilename,
+      safetyBackup: safetyFilename,
+      restoredCounts,
+      message: `Backup "${uploaded.originalname}" imported and restored successfully. A safety backup (${safetyFilename}) of your previous data was saved automatically.`,
+    });
+  } catch (err) {
+    cleanupTemp();
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    next(err);
+  }
+});
+
+router.post('/restore', authenticate, checkPermission('settings'), (req, res, next) => {
+  const resolved = resolveBackupFile(req.body?.filename);
+  if (!resolved) return res.status(400).json({ error: 'Valid backup filename required' });
+  if (!fs.existsSync(resolved.full)) return res.status(404).json({ error: 'Backup file not found' });
+  try {
+    const { safetyFilename, restoredCounts } = restoreFromBackupFile(resolved.full);
+    logAudit(req.user.id, req.user.username, req.user.role, `Database restored from: ${resolved.safe}`, getClientIp(req));
+    res.json({
+      success: true,
+      safetyBackup: safetyFilename,
+      restoredCounts,
+      message: `Database restored from ${resolved.safe}. A safety backup (${safetyFilename}) of your previous data was saved automatically.`,
+    });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ error: err.message });
+    next(err);
+  }
+});
+
+router.delete('/backup/:filename', authenticate, checkPermission('settings'), (req, res) => {
+  const resolved = resolveBackupFile(req.params.filename);
+  if (!resolved || !fs.existsSync(resolved.full)) {
+    return res.status(404).json({ error: 'Backup file not found' });
+  }
+  fs.unlinkSync(resolved.full);
+  logAudit(req.user.id, req.user.username, req.user.role, `Deleted database backup: ${resolved.safe}`, getClientIp(req));
+  res.json({ success: true });
 });
 
 router.get('/permit/:id/preview', authenticate, checkPermission('permits'), async (req, res) => {

@@ -127,6 +127,10 @@ export const api = {
   updateRbac: (permissions) => request('/settings/rbac', { method: 'PUT', body: JSON.stringify({ permissions }) }),
   getBackupInfo: () => request('/settings/backup/info'),
   createBackup: () => request('/settings/backup', { method: 'POST' }),
+  exportBackup: () => requestBlob('/settings/backup/export'),
+  downloadBackup: (filename) => requestBlob(`/settings/backup/download/${encodeURIComponent(filename)}`),
+  importBackup: (formData) => request('/settings/backup/import', { method: 'POST', body: formData }),
   restoreBackup: (filename) => request('/settings/restore', { method: 'POST', body: JSON.stringify({ filename }) }),
+  deleteBackup: (filename) => request(`/settings/backup/${encodeURIComponent(filename)}`, { method: 'DELETE' }),
   getPermitPreview: (id) => request(`/settings/permit/${id}/preview`),
 };

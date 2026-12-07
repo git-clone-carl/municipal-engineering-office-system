@@ -1,4 +1,5 @@
 const db = require('../database/db');
+const { emitRealtimeEvent } = require('../utils/events');
 
 const ROLE_KEYS = ['admin', 'engineering_staff', 'municipal_engineer', 'viewer'];
 
@@ -30,6 +31,7 @@ function logAudit(userId, username, role, action, ip) {
     INSERT INTO audit_logs (user_id, username, role, action, ip_address)
     VALUES (?, ?, ?, ?, ?)
   `).run(userId, username, role, action, ip);
+  emitRealtimeEvent('audit', { username, role, action });
 }
 
 function getClientIp(req) {

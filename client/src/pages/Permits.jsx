@@ -163,7 +163,9 @@ export default function Permits() {
         .catch(() => {});
     }
     if (!isClient) {
-      api.getStaff().then(setStaff).catch(() => {});
+      api.getStaff()
+        .then((list) => setStaff((list || []).filter((u) => u.role === 'municipal_engineer')))
+        .catch(() => {});
     }
   }, [isClient]);
 
@@ -651,208 +653,218 @@ export default function Permits() {
           </>
         }
       >
-        <div className="stepper">
+        <div className="stepper wizard-stepper">
           {STEPS.map((label, i) => (
             <div key={label} className={`step ${i === step ? 'active' : i < step ? 'done' : ''}`}>
-              <div className="step-num">{i + 1}</div>
+              <div className="step-num">
+                {i < step ? <Icon name="check" size={14} /> : `0${i + 1}`}
+              </div>
               <div className="step-label">{label}</div>
             </div>
           ))}
         </div>
         {error && <div className="login-error">{error}</div>}
 
+        <div key={step} className="wizard-step-body">
         {step === 0 && (
-          <>
-            <div className="form-row">
-              <div className="form-group">
-                <label>Permit Type</label>
-                <CustomSelect
-                  value={form.permit_type}
-                  onChange={(val) => {
-                    setForm({ ...form, permit_type: val });
-                    setRequirementFiles({});
-                    setFeeItems({});
-                    setFeeOthersLabel('');
-                  }}
-                  options={Object.entries(PERMIT_TYPES).map(([key, label]) => ({ value: key, label }))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div className="form-group">
-                <label>Application Date</label>
-                <CustomDatePicker
-                  value={form.application_date}
-                  onChange={(val) => setForm({ ...form, application_date: val })}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            </div>
-            {form.permit_type === 'electrical' && (
-              <div className="form-group">
-                <label>Electrical Application Type</label>
-                <CustomSelect
-                  value={form.electrical_subtype}
-                  onChange={(val) => { setForm({ ...form, electrical_subtype: val }); setRequirementFiles({}); }}
-                  options={Object.entries(ELECTRICAL_SUBTYPES).map(([key, label]) => ({ value: key, label }))}
-                  style={{ width: '100%' }}
-                />
-              </div>
-            )}
-            {isClient ? (
-              <div className="form-group">
-                <label>Applicant</label>
-                <input className="form-control" value={myClient ? `${myClient.client_id} - ${myClient.full_name}` : 'Loading your profile...'} readOnly />
-              </div>
-            ) : (
-              <div>
-                <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${form.client_mode === 'existing' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setForm({ ...form, client_mode: 'existing' })}
-                  >
-                    Existing Client
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${form.client_mode === 'new' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => setForm({ ...form, client_mode: 'new', client_id: '' })}
-                  >
-                    New Walk-in Client
-                  </button>
-                </div>
-
-                {form.client_mode === 'existing' ? (
-                  <div className="form-group">
-                    <label>Client *</label>
-                    <CustomSelect
-                      value={form.client_id}
-                      onChange={(val) => setForm({ ...form, client_id: val })}
-                      placeholder="Select existing client"
-                      searchable
-                      searchPlaceholder="Search existing client by name, ID, or address..."
-                      options={clients.map((c) => ({
-                        value: c.id,
-                        label: `${c.client_id} - ${c.full_name}`,
-                        searchText: `${c.contact_number || ''} ${c.address || ''} ${c.email || ''}`,
-                      }))}
-                      style={{ width: '100%' }}
-                    />
-                  </div>
-                ) : (
-                  <div className="form-row-3">
-                    <div className="form-group">
-                      <label>Client Full Name *</label>
-                      <input
-                        className="form-control"
-                        placeholder="Juan Dela Cruz"
-                        value={form.new_client_name}
-                        onChange={(e) => setForm({ ...form, new_client_name: filterNameInput(e.target.value) })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Contact Number</label>
-                      <input
-                        className="form-control"
-                        placeholder="09XXXXXXXXX"
-                        value={form.new_client_contact}
-                        onChange={(e) => setForm({ ...form, new_client_contact: filterPhoneInput(e.target.value) })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label>Client Address *</label>
-                      <input
-                        className="form-control"
-                        placeholder="Barangay, Gumaca, Quezon"
-                        value={form.new_client_address}
-                        onChange={(e) => setForm({ ...form, new_client_address: filterLocationInput(e.target.value) })}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="form-group">
-              <label>Project Location *</label>
-              <input
-                className="form-control"
-                placeholder="e.g. Brgy. Poblacion, Gumaca, Quezon"
-                maxLength={200}
-                value={form.project_location}
-                onChange={(e) => setForm({ ...form, project_location: filterLocationInput(e.target.value) })}
-              />
-            </div>
-            <div className="form-row-3">
-              <div className="form-group">
-                <label>Nature of Construction</label>
-                <CustomSelect
-                  value={natureOther ? '__other__' : form.nature_of_construction}
-                  onChange={(val) => {
-                    if (val === '__other__') {
-                      setNatureOther(true);
-                      setForm({ ...form, nature_of_construction: '' });
-                    } else {
-                      setNatureOther(false);
-                      setForm({ ...form, nature_of_construction: val });
-                    }
-                  }}
-                  placeholder="Select nature of construction"
-                  options={NATURE_OF_CONSTRUCTION_OPTIONS}
-                  style={{ width: '100%' }}
-                />
-                {natureOther && (
-                  <input
-                    className="form-control"
-                    style={{ marginTop: 6 }}
-                    placeholder="Specify nature of construction"
-                    maxLength={100}
-                    value={form.nature_of_construction}
-                    onChange={(e) => setForm({ ...form, nature_of_construction: filterLabelTextInput(e.target.value, 100) })}
-                  />
-                )}
-              </div>
-              <div className="form-group">
-                <label>Building Type</label>
-                <CustomSelect
-                  value={buildingOther ? '__other__' : form.building_type}
-                  onChange={(val) => {
-                    if (val === '__other__') {
-                      setBuildingOther(true);
-                      setForm({ ...form, building_type: '' });
-                    } else {
-                      setBuildingOther(false);
-                      setForm({ ...form, building_type: val });
-                    }
-                  }}
-                  placeholder="Select building type"
-                  options={BUILDING_TYPE_OPTIONS}
-                  style={{ width: '100%' }}
-                />
-                {buildingOther && (
-                  <input
-                    className="form-control"
-                    style={{ marginTop: 6 }}
-                    placeholder="Specify building type"
-                    maxLength={100}
-                    value={form.building_type}
-                    onChange={(e) => setForm({ ...form, building_type: filterLabelTextInput(e.target.value, 100) })}
-                  />
-                )}
-              </div>
-              {!isClient && (
+          <div className="wizard-sections">
+            <div className="wizard-section">
+              <div className="wizard-section-title">01 &middot; Permit &amp; Applicant</div>
+              <div className="form-row">
                 <div className="form-group">
-                  <label>Assigned Staff</label>
+                  <label>Permit Type</label>
                   <CustomSelect
-                    value={form.assigned_staff_id}
-                    onChange={(val) => setForm({ ...form, assigned_staff_id: val })}
-                    placeholder="Unassigned"
-                    options={staff.map((s) => ({ value: s.id, label: s.full_name }))}
+                    value={form.permit_type}
+                    onChange={(val) => {
+                      setForm({ ...form, permit_type: val });
+                      setRequirementFiles({});
+                      setFeeItems({});
+                      setFeeOthersLabel('');
+                    }}
+                    options={Object.entries(PERMIT_TYPES).map(([key, label]) => ({ value: key, label }))}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Application Date</label>
+                  <CustomDatePicker
+                    value={form.application_date}
+                    onChange={(val) => setForm({ ...form, application_date: val })}
+                    style={{ width: '100%' }}
+                  />
+                </div>
+              </div>
+              {form.permit_type === 'electrical' && (
+                <div className="form-group">
+                  <label>Electrical Application Type</label>
+                  <CustomSelect
+                    value={form.electrical_subtype}
+                    onChange={(val) => { setForm({ ...form, electrical_subtype: val }); setRequirementFiles({}); }}
+                    options={Object.entries(ELECTRICAL_SUBTYPES).map(([key, label]) => ({ value: key, label }))}
                     style={{ width: '100%' }}
                   />
                 </div>
               )}
+              {isClient ? (
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Applicant</label>
+                  <input className="form-control" value={myClient ? `${myClient.client_id} - ${myClient.full_name}` : 'Loading your profile...'} readOnly />
+                </div>
+              ) : (
+                <div>
+                  <div className="tabs" style={{ marginBottom: 12 }}>
+                    <button
+                      type="button"
+                      className={`tab ${form.client_mode === 'existing' ? 'active' : ''}`}
+                      onClick={() => setForm({ ...form, client_mode: 'existing' })}
+                    >
+                      Existing Client
+                    </button>
+                    <button
+                      type="button"
+                      className={`tab ${form.client_mode === 'new' ? 'active' : ''}`}
+                      onClick={() => setForm({ ...form, client_mode: 'new', client_id: '' })}
+                    >
+                      New Walk-in Client
+                    </button>
+                  </div>
+
+                  {form.client_mode === 'existing' ? (
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label>Client *</label>
+                      <CustomSelect
+                        value={form.client_id}
+                        onChange={(val) => setForm({ ...form, client_id: val })}
+                        placeholder="Select existing client"
+                        searchable
+                        searchPlaceholder="Search existing client by name, ID, or address..."
+                        options={clients.map((c) => ({
+                          value: c.id,
+                          label: `${c.client_id} - ${c.full_name}`,
+                          searchText: `${c.contact_number || ''} ${c.address || ''} ${c.email || ''}`,
+                        }))}
+                        style={{ width: '100%' }}
+                      />
+                    </div>
+                  ) : (
+                    <div className="form-row-3">
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label>Client Full Name *</label>
+                        <input
+                          className="form-control"
+                          placeholder="Juan Dela Cruz"
+                          value={form.new_client_name}
+                          onChange={(e) => setForm({ ...form, new_client_name: filterNameInput(e.target.value) })}
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label>Contact Number</label>
+                        <input
+                          className="form-control"
+                          placeholder="09XXXXXXXXX"
+                          value={form.new_client_contact}
+                          onChange={(e) => setForm({ ...form, new_client_contact: filterPhoneInput(e.target.value) })}
+                        />
+                      </div>
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label>Client Address *</label>
+                        <input
+                          className="form-control"
+                          placeholder="Barangay, Gumaca, Quezon"
+                          value={form.new_client_address}
+                          onChange={(e) => setForm({ ...form, new_client_address: filterLocationInput(e.target.value) })}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          </>
+
+            <div className="wizard-section">
+              <div className="wizard-section-title">02 &middot; Project Details</div>
+              <div className="form-group">
+                <label>Project Location *</label>
+                <input
+                  className="form-control"
+                  placeholder="e.g. Brgy. Poblacion, Gumaca, Quezon"
+                  maxLength={200}
+                  value={form.project_location}
+                  onChange={(e) => setForm({ ...form, project_location: filterLocationInput(e.target.value) })}
+                />
+              </div>
+              <div className="form-row-3">
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Nature of Construction</label>
+                  <CustomSelect
+                    value={natureOther ? '__other__' : form.nature_of_construction}
+                    onChange={(val) => {
+                      if (val === '__other__') {
+                        setNatureOther(true);
+                        setForm({ ...form, nature_of_construction: '' });
+                      } else {
+                        setNatureOther(false);
+                        setForm({ ...form, nature_of_construction: val });
+                      }
+                    }}
+                    placeholder="Select nature of construction"
+                    options={NATURE_OF_CONSTRUCTION_OPTIONS}
+                    style={{ width: '100%' }}
+                  />
+                  {natureOther && (
+                    <input
+                      className="form-control"
+                      style={{ marginTop: 6 }}
+                      placeholder="Specify nature of construction"
+                      maxLength={100}
+                      value={form.nature_of_construction}
+                      onChange={(e) => setForm({ ...form, nature_of_construction: filterLabelTextInput(e.target.value, 100) })}
+                    />
+                  )}
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label>Building Type</label>
+                  <CustomSelect
+                    value={buildingOther ? '__other__' : form.building_type}
+                    onChange={(val) => {
+                      if (val === '__other__') {
+                        setBuildingOther(true);
+                        setForm({ ...form, building_type: '' });
+                      } else {
+                        setBuildingOther(false);
+                        setForm({ ...form, building_type: val });
+                      }
+                    }}
+                    placeholder="Select building type"
+                    options={BUILDING_TYPE_OPTIONS}
+                    style={{ width: '100%' }}
+                  />
+                  {buildingOther && (
+                    <input
+                      className="form-control"
+                      style={{ marginTop: 6 }}
+                      placeholder="Specify building type"
+                      maxLength={100}
+                      value={form.building_type}
+                      onChange={(e) => setForm({ ...form, building_type: filterLabelTextInput(e.target.value, 100) })}
+                    />
+                  )}
+                </div>
+                {!isClient && (
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label>Approving Engineer</label>
+                    <CustomSelect
+                      value={form.assigned_staff_id}
+                      onChange={(val) => setForm({ ...form, assigned_staff_id: val })}
+                      placeholder="Select Municipal Engineer"
+                      options={staff.map((s) => ({ value: s.id, label: s.full_name }))}
+                      style={{ width: '100%' }}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
         {step === 1 && (
@@ -1004,6 +1016,7 @@ export default function Permits() {
             </div>
           </div>
         )}
+        </div>
       </Modal>
 
       <Modal

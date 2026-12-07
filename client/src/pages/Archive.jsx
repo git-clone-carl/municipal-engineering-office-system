@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import {
-  PERMIT_TYPES, STATUS_LABELS, DOCUMENT_STATUS_LABELS,
+  Icon, PERMIT_TYPES, STATUS_LABELS, DOCUMENT_STATUS_LABELS,
   formatCurrency, formatDateTime, formatFileSize,
 } from '../components/UI';
 
@@ -154,21 +154,21 @@ export default function Archive() {
                         className="btn btn-secondary btn-sm"
                         onClick={() => navigate(`/permits?open=${p.id}`)}
                       >
-                        Review
+                        <Icon name="view" size={14} /> Review
                       </button>
                       <button
                         type="button"
                         className="btn btn-success btn-sm"
                         onClick={() => restorePermit(p)}
                       >
-                        Restore
+                        <Icon name="refresh" size={14} /> Restore
                       </button>
                       <button
                         type="button"
                         className="btn btn-danger btn-sm"
                         onClick={() => deletePermit(p)}
                       >
-                        Delete
+                        <Icon name="delete" size={14} /> Delete
                       </button>
                     </td>
                   </tr>

@@ -234,87 +234,80 @@ export default function DocumentsPanel({ permit, user, onChanged }) {
       {error && <div className="login-error" style={{ margin: 12 }}>{error}</div>}
       {success && <div className="alert-success" style={{ margin: 12 }}>{success}</div>}
 
-      <div className="table-wrap mobile-card-table">
-        {loading ? <div className="loading">Loading documents...</div> : (
-          <table>
-            <thead>
-              <tr>
-                <th>Document</th>
-                <th>Type</th>
-                <th>Uploaded</th>
-                <th>Status</th>
-                <th>Remarks</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleDocs.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="empty-state">
-                    {docTab === 'archived' ? 'No archived PDF documents.' : 'No PDF documents uploaded yet.'}
-                  </td>
-                </tr>
-              ) : visibleDocs.map((doc) => (
-                <tr key={doc.id}>
-                  <td className="mobile-full" data-label="Document">
-                    <div className="doc-name-cell">
-                      <Icon name="file" size={16} />
-                      <div>
-                        <strong>{doc.original_name}</strong>
-                        <div className="doc-meta">{doc.document_no} · {formatFileSize(doc.file_size)}</div>
+      <div className="doc-list-wrap">
+        {loading ? <div className="loading">Loading documents...</div> : visibleDocs.length === 0 ? (
+          <div className="empty-state" style={{ padding: '28px 16px' }}>
+            {docTab === 'archived' ? 'No archived PDF documents.' : 'No PDF documents uploaded yet.'}
+          </div>
+        ) : (
+          <div className="doc-list">
+            {visibleDocs.map((doc) => (
+              <div key={doc.id} className="doc-item-card">
+                <div className="doc-item-top">
+                  <div className="doc-item-main">
+                    <div className="doc-item-icon">
+                      <Icon name="file" size={18} />
+                    </div>
+                    <div className="doc-item-info">
+                      <div className="doc-item-name">{doc.original_name}</div>
+                      <div className="doc-item-type">{doc.document_type}</div>
+                      <div className="doc-meta">
+                        {doc.document_no} &middot; {formatFileSize(doc.file_size)} &middot; Uploaded {formatDate(doc.uploaded_at)}
                       </div>
                     </div>
-                  </td>
-                  <td className="mobile-full" data-label="Type">{doc.document_type}</td>
-                  <td data-label="Uploaded">{formatDate(doc.uploaded_at)}</td>
-                  <td data-label="Status">
-                    <span className={`badge badge-${doc.status}`}>{DOCUMENT_STATUS_LABELS[doc.status] || doc.status}</span>
-                  </td>
-                  <td className="doc-remarks" data-label="Remarks">
-                    {doc.remarks || '-'}
-                    {doc.reviewed_by_name && <div className="doc-meta">by {doc.reviewed_by_name}</div>}
-                  </td>
-                  <td data-label="Actions">
-                    <div className="table-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
-                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewTarget(doc)}>
-                        View
-                      </button>
-                      {canDownload && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => download(doc)}>
-                          Download
-                        </button>
-                      )}
-                      {!doc.is_archived && (canReview || (canUpload && doc.status !== 'accepted')) && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReplace(doc)}>
-                          Replace PDF
-                        </button>
-                      )}
-                      {!doc.is_archived && canReview && (
-                        <button type="button" className="btn btn-primary btn-sm" onClick={() => openReview(doc)}>
-                          Review
-                        </button>
-                      )}
-                      {canReview && !doc.is_archived && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleArchive(doc)}>
-                          Archive
-                        </button>
-                      )}
-                      {canReview && doc.is_archived && (
-                        <button type="button" className="btn btn-success btn-sm" onClick={() => handleRestore(doc)}>
-                          Restore
-                        </button>
-                      )}
-                      {canReview && (
-                        <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(doc)}>
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </div>
+                  <div className="doc-item-status">
+                    <span className={`badge badge-${doc.status}`} style={{ whiteSpace: 'nowrap' }}>
+                      {DOCUMENT_STATUS_LABELS[doc.status] || doc.status}
+                    </span>
+                  </div>
+                </div>
+
+                {(doc.remarks || doc.reviewed_by_name) && (
+                  <div className="doc-item-remarks">
+                    {doc.remarks && <span>{doc.remarks}</span>}
+                    {doc.reviewed_by_name && <span className="doc-meta">Reviewed by {doc.reviewed_by_name}</span>}
+                  </div>
+                )}
+
+                <div className="doc-item-actions">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setViewTarget(doc)}>
+                    <Icon name="view" size={14} /> View
+                  </button>
+                  {canDownload && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => download(doc)}>
+                      <Icon name="download" size={14} /> Download
+                    </button>
+                  )}
+                  {!doc.is_archived && (canReview || (canUpload && doc.status !== 'accepted')) && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => openReplace(doc)}>
+                      <Icon name="upload" size={14} /> Replace
+                    </button>
+                  )}
+                  {!doc.is_archived && canReview && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => openReview(doc)}>
+                      <Icon name="check" size={14} /> Review
+                    </button>
+                  )}
+                  {canReview && !doc.is_archived && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleArchive(doc)}>
+                      <Icon name="archive" size={14} /> Archive
+                    </button>
+                  )}
+                  {canReview && doc.is_archived && (
+                    <button type="button" className="btn btn-success btn-sm" onClick={() => handleRestore(doc)}>
+                      <Icon name="refresh" size={14} /> Restore
+                    </button>
+                  )}
+                  {canReview && (
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => handleDelete(doc)}>
+                      <Icon name="delete" size={14} /> Delete
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
